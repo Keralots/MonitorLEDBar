@@ -2,6 +2,7 @@
 #include <ESPmDNS.h>
 #include <WiFi.h>
 #include <WiFiManager.h>
+#include <esp_wifi.h>
 #include "config.h"
 #include "settings.h"
 #include "web.h"
@@ -56,6 +57,28 @@ void networkRestartMdns() {
   }
 }
 
+// Asks the driver: WiFi.status() stays WL_CONNECTED after an AUTH_EXPIRE disconnect.
+static bool linkUp() {
+  wifi_ap_record_t ap;
+  return esp_wifi_sta_get_ap_info(&ap) == ESP_OK && WiFi.localIP() != IPAddress();
+}
+
+// The framework does not retry after every disconnect reason, so the link is supervised here.
+static void superviseLink(uint32_t now) {
+  static uint32_t lastCheck = 0, lastUp = 0;
+  if (now - lastCheck < WIFI_LINK_CHECK_MS) return;
+  lastCheck = now;
+  if (lastUp == 0 || linkUp()) {
+    lastUp = now;
+    return;
+  }
+  if (now - lastUp < WIFI_LINK_LOST_MS) return;
+  lastUp = now;  // the next attempt gets a full period
+  // Not WiFi.begin(): it skips the connect while the stale status says connected.
+  bool ok = WiFi.reconnect();
+  Serial.printf("WiFi: link lost, reconnect %s\n", ok ? "started" : "failed");
+}
+
 void networkLoop(uint32_t now) {
   if (portalActive) {
     if (wm.process()) {
@@ -71,18 +94,21 @@ void networkLoop(uint32_t now) {
     return;
   }
 
+  if (everConnected) {
+    superviseLink(now);
+    return;
+  }
+
   if (WiFi.status() == WL_CONNECTED) {
-    if (!everConnected) {
-      everConnected = true;
-      Serial.printf("WiFi: connected, IP %s\n", WiFi.localIP().toString().c_str());
-      networkRestartMdns();
-      webBegin();
-    }
+    everConnected = true;
+    Serial.printf("WiFi: connected, IP %s\n", WiFi.localIP().toString().c_str());
+    networkRestartMdns();
+    webBegin();
     return;
   }
 
   // Never connected with stored credentials (wrong password, new router): offer the portal.
-  if (!everConnected && now - staStartedAt > WIFI_FALLBACK_PORTAL_MS) startPortal();
+  if (now - staStartedAt > WIFI_FALLBACK_PORTAL_MS) startPortal();
 }
 
 bool networkConnected() {

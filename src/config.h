@@ -35,6 +35,9 @@ constexpr uint8_t DEF_FIXED_ON_PCT = 50;
 // WiFi: open the setup portal if saved credentials do not connect in time.
 constexpr uint32_t WIFI_FALLBACK_PORTAL_MS = 60000;
 constexpr uint16_t WIFI_PORTAL_TIMEOUT_S = 300;
+// Link watchdog: force a reconnect after this long without AP link or IP.
+constexpr uint32_t WIFI_LINK_CHECK_MS = 1000;
+constexpr uint32_t WIFI_LINK_LOST_MS = 30000;
 
 // Home Assistant MQTT discovery.
 constexpr uint16_t DEF_MQTT_PORT = 1883;
